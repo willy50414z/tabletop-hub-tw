@@ -69,7 +69,7 @@
 
 **之後再決定**：伺服器部署（ffmpeg、中文字型、雲端存放）。
 
-- [ ] 伺服器部署待辦（2026-11-21 永傑決定）：**部署時必須設定真正的雲端儲存**（`STORAGE_PROVIDER=cloud` 與 `STORAGE_CONNECTION_STRING`、`STORAGE_CONTAINER`）。預設的 `fake` 存在記憶體，後端一重啟素材照片與影片就消失；目前 `feature/deploy` 的 `docker-compose-app.yml` 預設是 `fake`，部署前要改。存放設定寫錯會讓整個後端起不來（啟動時就檢查）。
+- [ ] 伺服器部署待辦（2026-11-21 永傑決定）：**部署時必須設定真正的雲端儲存**（`STORAGE_PROVIDER=cloud` 與 `STORAGE_CONNECTION_STRING`、`STORAGE_CONTAINER`）。預設的 `fake` 存在記憶體，後端一重啟素材照片與影片就消失；本機 `docker-compose.yml` 的 app profile 也預設 `fake`，用 container 部署前要改。存放設定寫錯會讓整個後端起不來（啟動時就檢查）。
 
 **整本範圍（D17）的待辦**（2026-11-22 永傑驗收時提出）：
 

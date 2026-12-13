@@ -1,3 +1,9 @@
+# 本機開發與 container 部署共用這個檔案與同一份 .env。
+#   docker compose up -d --build       啟動資料庫、MQTT、後端與前端 container
+#   docker compose up -d postgres mosquitto 只啟動資料庫與 MQTT（前後端在 host 上執行）
+# container 後端會占用 8000，先停掉本機在跑的 uvicorn。
+# 前後端程式碼改過之後加 --build 重新建置；前端第一次建置要跑 flutter build web，需等幾分鐘。
+
 services:
   postgres:
     image: pgvector/pgvector:pg16
@@ -6,7 +12,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?請先複製 .env.example 成 .env 並填入}
       POSTGRES_DB: ${POSTGRES_DB:?請先複製 .env.example 成 .env 並填入}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "${POSTGRES_PORT:-5}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -21,6 +27,56 @@ services:
     command: mosquitto -c /mosquitto-no-auth.conf
     ports:
       - "${MQTT_PORT:-1883}:1883"
+
+  # --- 用本 repo 的 Dockerfile 建置並啟動前後端 ---
+
+  backend:
+    env_file:
+      - .env
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
+    image: tabletop-hub-tw-backend:local
+    environment:
+      # container 內連不到 host 的 localhost，所以不用 .env 的 DATABASE_URL（那是給本機 uvicorn 用的）。
+      # 留空就自動連本檔案的 postgres service；要連外部資料庫時在 .env 設定 BACKEND_DATABASE_URL。
+      DATABASE_URL: ${BACKEND_DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-us}:${POSTGRES_PASSWORD:-pwd}@localhost:${POSTGRES_PORT:-8502}/${POSTGRES_DB:-db}}
+      AUTH_MODE: ${AUTH_MODE:-jwt}
+      DEV_DEFAULT_USER_ID: ${DEV_DEFAULT_USER_ID:-}
+      CORS_ALLOW_ORIGINS: ${CORS_ALLOW_ORIGINS:-http://localhost:8080}
+      LLM_PROVIDER: ${LLM_PROVIDER:-fake}
+      LLM_ENDPOINT: ${LLM_ENDPOINT:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      LLM_REASONING_EFFORT: ${LLM_REASONING_EFFORT:-}
+      GAMES_ADVISOR_EMBEDDING_PROVIDER: ${GAMES_ADVISOR_EMBEDDING_PROVIDER:-fake}
+      GAMES_ADVISOR_EMBEDDING_ENDPOINT: ${GAMES_ADVISOR_EMBEDDING_ENDPOINT:-}
+      GAMES_ADVISOR_EMBEDDING_API_KEY: ${GAMES_ADVISOR_EMBEDDING_API_KEY:-}
+      GAMES_ADVISOR_EMBEDDING_MODEL: ${GAMES_ADVISOR_EMBEDDING_MODEL:-}
+      RULES_QA_EMBEDDING_PROVIDER: ${RULES_QA_EMBEDDING_PROVIDER:-fake}
+      RULES_QA_EMBEDDING_ENDPOINT: ${RULES_QA_EMBEDDING_ENDPOINT:-}
+      RULES_QA_EMBEDDING_API_KEY: ${RULES_QA_EMBEDDING_API_KEY:-}
+      RULES_QA_EMBEDDING_MODEL: ${RULES_QA_EMBEDDING_MODEL:-}
+      OCR_PROVIDER: ${OCR_PROVIDER:-fake}
+      OCR_DI_ENDPOINT: ${OCR_DI_ENDPOINT:-}
+      STORAGE_PROVIDER: ${STORAGE_PROVIDER:-fake}
+    ports:
+      - "8500:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend_dev
+    image: tabletop-hub-tw-frontend:local
+    environment:
+      API_BASE_URL: http://192.168.30.200:8500
+    ports:
+      - "${FRONTEND_PORT:-8501}:80"
+    restart: unless-stopped
 
 volumes:
   postgres_data:

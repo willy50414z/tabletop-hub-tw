@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
+from sqlalchemy import text
 
 from app.core.config import Settings
 from app.main import create_app
@@ -22,6 +23,18 @@ def test_lists_empty_user_list(dev_client: TestClient) -> None:
     response = dev_client.get("/api/v1/dev/users")
     assert response.status_code == 200
     assert response.json() == {"items": [], "total": 0}
+
+
+def test_lists_all_users_in_database(dev_client: TestClient, db: Engine) -> None:
+    with db.begin() as connection:
+        connection.execute(
+            text("INSERT INTO auth_users (display_name, role) VALUES ('一般玩家', 'player')")
+        )
+    response = dev_client.get("/api/v1/dev/users")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["total"] == 5
+    assert {user["display_name"] for user in body["items"]} >= {"一般玩家"}
 
 
 def test_route_absent_in_jwt_mode(make_settings: Callable[..., Settings]) -> None:

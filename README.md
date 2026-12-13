@@ -17,16 +17,23 @@
 | `device/` | 發牌機（樹莓派 5） |
 | `docs/`、`openspec/` | 規格、交接說明、API 說明 |
 
-## 快速部署（用已打包的 container）
+## 快速啟動整套 container（前後端一起跑）
 
-如果不想在本機建置，可以直接用 GitHub Actions 打包好的 container image 啟動前後端：
+不想在本機裝 uv 與 Flutter、想一次把資料庫、MQTT、前後端全部跑起來時，直接使用 Docker Compose。前後端 image 由 repo 根目錄的 `Dockerfile.backend`、`Dockerfile.frontend` 就地建置，**不需要任何 ghcr.io 帳密，也不會拉遠端 image**：
 
 ```bash
-cp .env.app.example .env.app   # 編輯 .env.app 填入資料庫連線等設定
-docker-compose -f docker-compose-app.yml --env-file .env.app up -d
+# 先照下方「本機啟動」第 1 步建立並填寫 .env（container 與本機開發共用同一份 .env）
+docker compose up -d --build
 ```
 
-image 來自 `ghcr.io/gae265/tabletop-hub-tw-backend` 和 `ghcr.io/gae265/tabletop-hub-tw-frontend`，每次 push 到 `feature/deploy` 分支時自動更新。
+- 資料庫與 MQTT 會一起啟動，完成後開 <http://localhost:8080>（前端）與 <http://localhost:8000/docs>（後端 API 文件）。
+- 第一次建置要跑 `flutter build web` 與 `uv sync`，需等幾分鐘；之後沒改程式碼可省略 `--build`，但改了前後端程式碼要加 `--build` 才會重建。
+- 後端 container 會占用 8000，先停掉本機在跑的 uvicorn；前端 port 由 `.env` 的 `FRONTEND_PORT` 調整（預設 8080）。
+- container 後端讀的是同一份 `.env`，`AUTH_MODE` 設 `dev` 才可用開發身分切換器（且要已經 seed 測試帳號）。
+- container 內連不到 host 的 `localhost`，所以後端預設連本檔案的 `postgres` service；要讓 container 連外部或雲端資料庫時，在 `.env` 設定 `BACKEND_DATABASE_URL`（本機 uvicorn 仍讀 `DATABASE_URL`，兩者互不影響）。
+- 只要資料庫與 MQTT（前後端在 host 執行）：`docker compose up -d postgres mosquitto`（見下方「本機啟動」）。關閉：`docker compose down`，加 `-v` 會連資料庫一起清空。
+
+雲端部署不受影響：image 仍由 GitHub Actions 在合併到 `dev` 後建置並推到 `ghcr.io`，由 CD 部署到 GCP。
 
 ## 需要安裝
 
@@ -75,7 +82,7 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 先確認 Docker Desktop 已開啟，再從 repo 根目錄執行：
 
 ```bash
-docker compose up -d
+docker compose up -d postgres mosquitto
 ```
 
 ### 3. 後端
@@ -162,8 +169,8 @@ flutter run -d chrome --web-port 5000 --dart-define=API_BASE_URL=http://localhos
 
 ```bash
 # repo 根目錄
-docker compose up -d    # 先確認 Docker Desktop 已開啟
-docker compose ps       # 確認服務都已啟動
+docker compose up -d postgres mosquitto    # 先確認 Docker Desktop 已開啟
+docker compose ps                           # 確認 postgres 與 mosquitto 都已啟動
 
 # 終端機 A
 cd backend

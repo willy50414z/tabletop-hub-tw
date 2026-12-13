@@ -9,7 +9,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.db import get_session
-from app.dev.accounts import get_test_accounts
 from app.domains.auth.models import AuthUser
 
 router = APIRouter(prefix="/dev", tags=["dev"])
@@ -31,9 +30,7 @@ class DevUserList(BaseModel):
 def list_dev_users(
     request: Request, session: Annotated[Session, Depends(get_session)]
 ) -> DevUserList:
-    order = [account.id for account in get_test_accounts(request.app.state.settings)]
-    rows = session.scalars(select(AuthUser).where(AuthUser.id.in_(order))).all()
-    rows = sorted(rows, key=lambda row: order.index(row.id))
+    rows = session.scalars(select(AuthUser).order_by(AuthUser.display_name, AuthUser.id)).all()
     items = [
         DevUser(id=r.id, display_name=r.display_name, role=r.role, shop_id=r.shop_id) for r in rows
     ]
