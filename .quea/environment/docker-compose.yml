@@ -1,70 +1,77 @@
-# 本機開發與 container 部署共用這個檔案與同一份 .env。
-#   docker compose up -d --build       啟動資料庫、MQTT、後端與前端 container
-#   docker compose up -d postgres mosquitto 只啟動資料庫與 MQTT（前後端在 host 上執行）
-# container 後端會占用 8000，先停掉本機在跑的 uvicorn。
-# 前後端程式碼改過之後加 --build 重新建置；前端第一次建置要跑 flutter build web，需等幾分鐘。
-
 services:
   postgres:
     image: pgvector/pgvector:pg16
     environment:
-      POSTGRES_USER: dev_user
-      POSTGRES_PASSWORD: qwe123
-      POSTGRES_DB: tabletop-hub-tw-e2e
-    ports:
-      - "8102:5432"
+      POSTGRES_USER: quea
+      POSTGRES_DB: quea
+      POSTGRES_PASSWORD: ${QUEA_DB_PASSWORD:?缺少 .env.e2e 的 QUEA_DB_PASSWORD}
+    volumes:
+      - data:/var/lib/postgresql/data
+      - type: bind
+        source: ./.quea/environment/seed.sql
+        target: /seed.sql
+        read_only: true
+        bind:
+          create_host_path: false
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
-      interval: 5s
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 2s
       timeout: 3s
-      retries: 10
-
+      retries: 30
   backend:
     build:
       context: .
       dockerfile: Dockerfile.backend
-    image: tabletop-hub-tw-backend:e2e
+    # 映像的 entrypoint 先執行 migration，再建立 SQL 依賴的帳號與桌遊。
+    command:
+      - sh
+      - -ec
+      - |
+        python -m app.dev.seed
+        exec uvicorn app.main:create_app --host 0.0.0.0 --port 8000 --factory
     environment:
-      # container 內連不到 host 的 localhost，所以不用 .env 的 DATABASE_URL（那是給本機 uvicorn 用的）。
-      # 留空就自動連本檔案的 postgres service；要連外部資料庫時在 .env 設定 BACKEND_DATABASE_URL。
-      DATABASE_URL: postgresql+psycopg://dev_user:qwe123@postgres:5432/tabletop-hub-tw-e2e
+      DATABASE_URL: postgresql+psycopg://quea:${QUEA_DB_PASSWORD:?}@postgres:5432/quea
       AUTH_MODE: dev
-      DEV_DEFAULT_USER_ID: 11111111-1111-4111-8111-111111111111
       CORS_ALLOW_ORIGINS: "*"
-      LLM_PROVIDER: cloud
-      LLM_ENDPOINT: https://xxx/
-      LLM_API_KEY: sk-aaxx
-      LLM_MODEL: xxx
-      LLM_REASONING_EFFORT: medium
-      GAMES_ADVISOR_EMBEDDING_PROVIDER: cloud
-      GAMES_ADVISOR_EMBEDDING_ENDPOINT: https://xxx/
-      GAMES_ADVISOR_EMBEDDING_API_KEY: xxx
-      GAMES_ADVISOR_EMBEDDING_MODEL: xxx
-      RULES_QA_EMBEDDING_PROVIDER: cloud
-      RULES_QA_EMBEDDING_ENDPOINT: https://xxx/
-      RULES_QA_EMBEDDING_API_KEY: xxx
-      RULES_QA_EMBEDDING_MODEL: xxx
-      OCR_PROVIDER: cloud
-      OCR_DI_ENDPOINT: xxx
-      STORAGE_PROVIDER: local
-      STORAGE_LOCAL_DIR: /app
-      STORAGE_PUBLIC_BASE_URL: http://cx
+      RULES_VIDEO_WORKER: "false"
     ports:
-      - "8100:8000"
+      - "127.0.0.1:${E2E_BACKEND_PORT:-8100}:8000"
     depends_on:
       postgres:
         condition: service_healthy
-    restart: unless-stopped
-
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import json,urllib.request; exit(json.load(urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health'))['database'] != 'up')"
+      interval: 3s
+      timeout: 4s
+      retries: 60
   frontend:
     build:
       context: .
       dockerfile: Dockerfile.frontend_dev
-    image: tabletop-hub-tw-frontend:e2e
-    ports:
-      - "8101:80"
+    # 使用映像內附的 CanvasKit，離線時也能進入登入頁。
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        cd /usr/share/nginx/html
+        sed 's/^_flutter.buildConfig = {"/_flutter.buildConfig = {useLocalCanvasKit:true,"/' flutter_bootstrap.js > bootstrap.tmp
+        mv bootstrap.tmp flutter_bootstrap.js
+        exec /docker-entrypoint.sh nginx -g 'daemon off;'
     environment:
-      API_BASE_URL: http://localhost:8100
-    restart: unless-stopped
+      API_BASE_URL: http://127.0.0.1:${E2E_BACKEND_PORT:-8100}
+    ports:
+      - "127.0.0.1:${E2E_FRONTEND_PORT:-8101}:80"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+volumes:
+  data:
