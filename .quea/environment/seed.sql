@@ -109,4 +109,9 @@ SELECT setval(pg_get_serial_sequence('public.menu_categories','id'), GREATEST((S
 SELECT setval(pg_get_serial_sequence('public.reservations','id'), GREATEST((SELECT max(id) FROM public.reservations), 1));
 SELECT setval(pg_get_serial_sequence('public.reservation_logs','id'), GREATEST((SELECT max(id) FROM public.reservation_logs), 1));
 
+INSERT INTO public.auth_users (id,display_name,"role",shop_id,created_at,phone) VALUES
+	 ('11111111-1111-4111-8111-111111111112'::uuid,'測試玩家bbb','player',NULL,'2026-12-01 23:18:52.89087+08','0900000001'),
+	 ('11111111-1111-4111-8111-111111111113'::uuid,'測試玩家ccc','player',NULL,'2026-12-01 23:18:52.89087+08','0900000001'),
+	 ('11111111-1111-4111-8111-111111111114'::uuid,'測試玩家ddd','player',NULL,'2026-12-01 23:18:52.89087+08','0900000001');
+
 COMMIT;
